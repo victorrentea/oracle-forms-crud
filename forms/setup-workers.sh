@@ -6,11 +6,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 N=${1:-3}
+ENGINE=${ENGINE:-docker}
 DB=ofc-db-${STACK:-dev}
 CFG=/u01/oracle/domains/forms_domain/config/fmwconfig/servers/WLS_FORMS/applications/formsapp_12.2.1/config/formsweb.cfg
 INST=/u01/oracle/domains/forms_domain/config/fmwconfig/components/FORMS/forms1/server
 for i in $(seq 1 "$N"); do
-  podman exec -i "$DB" sqlplus -s system/oracle@FREEPDB1 >/dev/null <<SQL
+  $ENGINE exec -i "$DB" sqlplus -s system/oracle@FREEPDB1 >/dev/null <<SQL
 declare
   n number;
 begin
@@ -22,9 +23,9 @@ begin
 end;
 /
 SQL
-  podman exec -w /opt/ofc-db "$DB" sqlplus -s "app$i/app@FREEPDB1" @install.sql | tail -1
-  podman exec -w /opt/ofc-db "$DB" sqlplus -s "app$i/app@FREEPDB1" @seed.sql | tail -1
-  limactl shell forms nerdctl exec ofc-forms su oracle -c "grep -q '^\[orders$i\]' $CFG || cat >> $CFG <<CFGEOF
+  $ENGINE exec -w /opt/ofc-db "$DB" sqlplus -s "app$i/app@FREEPDB1" @install.sql | tail -1
+  $ENGINE exec -w /opt/ofc-db "$DB" sqlplus -s "app$i/app@FREEPDB1" @seed.sql | tail -1
+  docker exec ofc-forms su oracle -c "grep -q '^\[orders$i\]' $CFG || cat >> $CFG <<CFGEOF
 
 [orders$i]
 form=ORDERS.fmx
@@ -52,7 +53,7 @@ for i in $(seq 1 "$N"); do
   execute on app$i.orders_api, execute on app$i.customers_api,"  # one line each: SQL*Plus caps line length
 done
 users=$(for i in $(seq 1 "$N"); do echo "app$i"; done | paste -sd, -)
-podman exec -i "$DB" sqlplus -s system/oracle@FREEPDB1 <<SQL
+$ENGINE exec -i "$DB" sqlplus -s system/oracle@FREEPDB1 <<SQL
 whenever sqlerror continue
 noaudit policy ofc_forms_trace;
 drop audit policy ofc_forms_trace;

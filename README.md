@@ -5,7 +5,7 @@ A deliberately tiny CRUD in the style of an Oracle Forms app. The **business rul
 ```
 db/                 schema, triggers, customers_api / orders_api, demo_data.reset (the seed)
 app/                Spring Boot + Thymeleaf screens: Orders (query + form), Customers, Audit Log
-stack.sh            isolated Oracle Free 23ai + app stacks (Podman), host-chosen ports
+stack.sh            isolated Oracle Free 23ai + app stacks (Docker), host-chosen ports
 capture.sh          records what clients send to the DB (Unified Auditing), for replay
 whitebox.sh         utPLSQL unit tests of the PL/SQL                       — white-box
 blackbox-tests/     HTTP specs, combinatorial golden masters, DB replay     — black-box
@@ -24,7 +24,7 @@ open "$(./stack.sh env | sed -n 's/.*BASE_URL=//p')/orders"
 ./stack.sh down
 ```
 
-The stacks run in **Podman** (`podman machine`, 16 GB) because Docker Desktop's disk was full. To use Docker instead: `ENGINE=docker ./stack.sh up`. Oracle image: `gvenzl/oracle-free:23-slim-faststart` (arm64), app user `app/app`, SYSTEM password `oracle`, PDB `FREEPDB1`.
+The stacks run in **Docker** (Docker Desktop). Podman still works: `ENGINE=podman ./stack.sh up`. Oracle image: `gvenzl/oracle-free:23-slim-faststart` (arm64), app user `app/app`, SYSTEM password `oracle`, PDB `FREEPDB1`.
 
 ## The rules (all in `db/03_packages.sql` and `db/02_triggers.sql`)
 
@@ -100,16 +100,17 @@ Fixing one is a good classroom exercise. Watch which golden masters change, and 
 The web app above is a stand-in. `forms/` runs **actual Oracle Forms 12.2.1.19** over the same database, and its client is a desktop Java window, not a browser page, the way the client's users see it:
 
 ```
-Mac (arm64)                                  Lima VM (vz + Rosetta, Ubuntu 24.04 kernel 6.8)
+Mac (arm64)                                  Docker Desktop (x86 container through Rosetta)
 ┌───────────────────────────────┐            ┌─────────────────────────────────────────────┐
 │ Forms client window (Java 8)   │  HTTP      │ x86 Oracle Linux 8 container                 │
 │  java -jar frmsal.jar          │──:9001────▶│  WebLogic 12.2.1.4: AdminServer + WLS_FORMS   │
 │  + forms-driver agent :9971 ◀──┼── tests    │  frmweb runtime runs ORDERS.fmx               │
 └───────────────────────────────┘            └──────────────────┬──────────────────────────┘
                                                                  │ SQL*Net
-                                            Podman: Oracle Free 23ai (app schema + RCU schemas)
+                                            ofc-db-dev: Oracle Free 23ai (app schema + RCU schemas)
 ```
 
+- **The server** is started by `forms/server.sh up`: container `ofc-forms` (image from `forms/install/Dockerfile`), Oracle home in the volume `ofc-forms-u01`, installed from the Oracle installers in `forms/install/media/` (git-ignored, Oracle account needed). It joins the `ofc-dev` network and reaches the DB as `ofc-db-dev:1521`. After a restart: `forms/server.sh start`.
 - **The form** is `forms/src/ORDERS.xml`. `forms/build-form.sh` converts it to `.fmb` with `frmxml2f`, then compiles it to `.fmx` with `frmcmp_batch`. The form is classic Forms: a multi-record block on `ORDERS`, `ON-INSERT/ON-UPDATE/ON-DELETE` triggers that call `orders_api`, and Ship/Cancel buttons. Ctrl+S commits.
 - **The client** is started by `forms/run-client.sh`. It uses the Forms Standalone Launcher on Oracle JDK 8, which is browser-less. Java Web Start also works, through OpenWebStart, at `http://localhost:9001/forms/frmservlet?config=orders`. Oracle's own `javaws` has no Apple Silicon build.
 - **The driver** is `forms/driver/`, a Java agent inside the client JVM. It reads the live component tree (`oracle.forms.ui.VTextField` cells, `VButton`s, the status bar) and posts keystrokes into the client's own event queue. The tests never take your mouse or keyboard, and the Forms window can stay in the background.
@@ -126,7 +127,7 @@ Mac (arm64)                                  Lima VM (vz + Rosetta, Ubuntu 24.04
 
   **Live: https://victorrentea.github.io/oracle-forms-crud/**, published with `forms/ui-tests/publish-traces.sh`.
   Run `./show-traces.sh` to serve the viewer (Playwright's own static build) next to the traces and open the list. `-Dtrace=false` skips tracing for raw speed.
-- **Headless by default.** The clients run inside the Lima VM on virtual displays (Xvfb), so nothing shows on the Mac, and Lima forwards the driver ports (9971+) back to the Mac. `-Dheaded=true` opens them on the Mac instead, slowed down so you can follow them.
+- **Headless by default.** The clients run inside the Lima VM on virtual displays (Xvfb), so nothing shows on the Mac, and Lima forwards the driver ports (9971+) back to the Mac. ⚠️ Not ported yet: since the server moved to Docker (Nov 2026) there is no Lima VM, so headless runs (`run-client-headless.sh`, `FormsApp`) fail; `-Dheaded=true` works. `-Dheaded=true` opens them on the Mac instead, slowed down so you can follow them.
 
 ```bash
 forms/setup-workers.sh 3                           # once: schemas APP1..3 + configs [orders1..3]
@@ -143,8 +144,8 @@ Scenario Outline: Ordering more items earns a volume discount
 ```
 
 Setup notes and gotchas from the install:
-- **Rosetta inside Linux VMs:** Rosetta on macOS 15.7 crashes on recent kernels (Podman's Fedora 6.15, Lima's default kernel). Ubuntu 24.04's kernel 6.8 works.
+- **Rosetta inside Linux VMs:** Rosetta on macOS 15.7 crashes on recent kernels (Podman's Fedora 6.15, Lima's default kernel), hence the old Lima VM on Ubuntu 24.04's kernel 6.8. On macOS 26, Docker Desktop (kernel 7.0) runs the x86 container fine.
 - **RCU:** RCU 12.2.1.4 created its schemas in Oracle 23ai Free without complaint.
 - **Ubuntu's OpenJDK 8:** it loads the GNOME accessibility bridge by default, and that bridge deadlocks the Forms client at startup. `-Djavax.accessibility.assistive_technologies=' '` turns it off. The client JVM also ignores SIGTERM, so tests SIGKILL it.
 - **The forms1 instance:** a WLST-built domain gets an incomplete `forms1` instance. `setup-domain.sh` fills it in: config templates, placeholders, the `instances/forms1` path, and `fmrweb.res`. The servlet reads `servers/WLS_FORMS/applications/formsapp_12.2.1/config/formsweb.cfg`.
-- **The database port is baked in:** the domain's datasource and `APPDB` both point at the Podman database's host port. Recreate the `dev` stack and you must update them.
+- **The domain lives with its database:** the datasource and `APPDB` point at `ofc-db-dev:1521`, and the WebLogic repository schemas (`FRM_*`) are in that database. Recreate the `dev` stack and you must recreate the domain: delete `/u01/oracle/domains/forms_domain` in `ofc-forms`, then `forms/server.sh up`.

@@ -4,7 +4,9 @@
 #   ./run-client.sh            (needs the Forms server from forms/ running on localhost:9001)
 set -euo pipefail
 cd "$(dirname "$0")"
-JAVA8=${JAVA8:-/Library/Java/JavaVirtualMachines/jdk1.8.0_461.jdk/Contents/Home}
+JDK8=jdk1.8.0_461.jdk/Contents/Home   # Oracle JDK 8 arm64, system-wide or per-user
+[ -d "/Library/Java/JavaVirtualMachines/$JDK8" ] && JAVA8=${JAVA8:-/Library/Java/JavaVirtualMachines/$JDK8}
+JAVA8=${JAVA8:-$HOME/Library/Java/JavaVirtualMachines/$JDK8}
 SERVER=${SERVER:-http://127.0.0.1:9001}
 mkdir -p target
 [ -f target/frmsal.jar ] || curl -sf -o target/frmsal.jar "$SERVER/forms/java/frmsal.jar"

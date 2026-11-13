@@ -6,3 +6,4 @@ test-results/
 playwright-report/
 *.received.txt
 .approval_tests_temp/
+forms/install/media/

@@ -7,11 +7,11 @@
 #   ./stack.sh redeploy [name]  rebuild and restart only the app
 #   ./stack.sh sql [name]       sqlplus prompt as the app user
 #   ./stack.sh down [name] | ls
-# ENGINE=docker ./stack.sh ... works too; podman is the default.
+# ENGINE=podman ./stack.sh ... works too; docker is the default.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ENGINE=${ENGINE:-podman}
+ENGINE=${ENGINE:-docker}
 DB_IMAGE=docker.io/gvenzl/oracle-free:23-slim-faststart
 APP_IMAGE=localhost/orders-form:latest
 CMD=${1:-help}

@@ -3,7 +3,7 @@
 # Creates a Forms 12c WebLogic domain whose repository schemas (RCU) live in the same
 # Oracle Free database as the application, then starts AdminServer + WLS_FORMS.
 # Adapted from aws-samples/sample-oracleforms-to-angular scripts/forms-setup.sh (MIT-0).
-#   setup-domain.sh <phase>...   phases: rcu domain component config start   (or: all)
+#   setup-domain.sh <phase>...   phases: rcu domain component start config   (or: all)
 # Env: DB_HOSTPORT (e.g. db:46371) — where Oracle Free listens, as seen from this container.
 set -euo pipefail
 export JAVA_HOME=/u01/jdk8
@@ -134,5 +134,5 @@ phase_start() {
   curl -s -o /dev/null -w 'frmservlet -> HTTP %{http_code}\n' http://localhost:9001/forms/frmservlet
 }
 
-phases=("$@"); [ "${phases[0]:-}" = all ] && phases=(rcu domain component config start)
+phases=("$@"); [ "${phases[0]:-}" = all ] && phases=(rcu domain component start config)  # formsweb.cfg only exists once WLS_FORMS has started
 for p in "${phases[@]}"; do "phase_$p"; done
